@@ -76,3 +76,75 @@ def test_budget_pause():
     led.record_v3()
     ok, msg = led.can_submit_v3()
     assert not ok and "budget" in msg.lower()
+
+
+# ---- budgets are opt-in -----------------------------------------------------
+
+def test_nothing_is_capped_until_a_ceiling_is_set():
+    from chipchamp.policy import BudgetLedger
+    led = BudgetLedger()
+    for _ in range(50):
+        assert led.reserve_v3()[0]
+    led.license_seconds = led.cpu_seconds = 10_000 * 3600.0
+    led.record_tokens(10**12)
+    assert led.can_submit_v3()[0] and led.can_spend_license(3600.0)[0]
+    assert led.can_spend_tokens(10**9)[0]
+    assert led.v3_remaining() is None
+    assert led.cpu_seconds_left() == led.license_seconds_left() == float("inf")
+    snap = led.snapshot()
+    assert snap["v3_submissions"] == "50 (no limit)"
+    assert all("no limit" in v for v in snap.values())
+
+
+def test_each_ceiling_is_independent_and_zero_is_a_real_one():
+    from chipchamp.policy import BudgetLedger
+    led = BudgetLedger(Budget(v3_submissions=0, cpu_hours=1.0))
+    assert not led.can_submit_v3()[0] and led.v3_remaining() == 0
+    led.cpu_seconds = 1800.0
+    assert led.cpu_seconds_left() == 1800.0
+    assert led.can_spend_tokens(10**9)[0]            # the others stay open
+    assert led.license_seconds_left() == float("inf")
+    assert led.snapshot()["cpu_hours"] == "0.500/1.0"
+
+
+def _budget_ws(tmp_path, body):
+    from chipchamp.config import Workspace
+    (tmp_path / ".chipchamp").mkdir(exist_ok=True)
+    (tmp_path / ".chipchamp" / "config.toml").write_text(body)
+    return Workspace(str(tmp_path))
+
+
+def test_config_sets_only_the_ceilings_it_names(tmp_path):
+    ws = _budget_ws(tmp_path, '[project]\nname="t"\n')
+    assert ws.budget() == Budget()                   # no section: no limits
+    assert not ws.config_warnings
+    ws = _budget_ws(tmp_path, '[project]\nname="t"\n[budgets.default]\n'
+                              'v3_submissions_per_task = 12\nlicense_hours = 2\n')
+    b = ws.budget()
+    assert (b.v3_submissions, b.license_hours) == (12, 2.0)
+    assert b.cpu_hours is None and b.model_tokens is None
+    assert not ws.config_warnings
+
+
+def test_a_local_overlay_can_lift_a_project_ceiling(tmp_path):
+    (tmp_path / ".chipchamp").mkdir()
+    (tmp_path / ".chipchamp" / "config.local.toml").write_text(
+        '[budgets.default]\nv3_submissions_per_task = "unlimited"\n')
+    ws = _budget_ws(tmp_path, '[project]\nname="t"\n[budgets.default]\n'
+                              'v3_submissions_per_task = 3\nmodel_tokens = 0\n')
+    b = ws.budget()
+    assert b.v3_submissions is None and b.model_tokens == 0
+    assert not ws.config_warnings
+
+
+def test_an_unreadable_ceiling_is_reported_not_silently_dropped(tmp_path):
+    ws = _budget_ws(tmp_path, '[project]\nname="t"\n[budgets.default]\n'
+                              'v3_submissions_per_task = "ten"\nlicense_hours = -1\n'
+                              'model_tokens = 2.5\ncpu_hours = true\nv3_submissions = 4\n')
+    assert ws.budget() == Budget()
+    text = "\n".join(ws.config_warnings)
+    for key in ("v3_submissions_per_task", "license_hours", "model_tokens", "cpu_hours"):
+        assert f"[budgets.default] {key} = " in text, text
+    assert "NOT limited" in text
+    assert "[budgets.default] v3_submissions is not a setting" in text
+

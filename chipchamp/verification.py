@@ -173,7 +173,7 @@ def verification_plan(ctx, changed_paths=None, seeds=None, base="HEAD") -> dict:
     ordering = CoverageHistory(ctx).order(selection["selected_tests"], diff)
     policy = ctx.policy.check(diff)
     jobs = len(selection["selected_tests"]) * len(seeds)
-    remaining = max(0, ctx.ledger.budget.v3_submissions - ctx.ledger.v3_used)
+    remaining = ctx.ledger.v3_remaining()      # None: no ceiling is set
     out = {"schema_version": 1, "target": ctx.target_name, "change_source": source,
            "scope_hash": planning_scope_hash(ctx),
            "changed_files": [f.path for f in diff.files],
@@ -183,7 +183,7 @@ def verification_plan(ctx, changed_paths=None, seeds=None, base="HEAD") -> dict:
            "ordering": ordering,
            "test_jobs": jobs, "declared_suite_jobs": len(tests) * len(seeds),
            "budget": {"v3_remaining": remaining, "v3_required": jobs,
-                      "within_budget": jobs <= remaining},
+                      "within_budget": remaining is None or jobs <= remaining},
            "note": "Targeted runs provide feedback. All policy gates and declared-suite obligations still apply to report.done."}
     if not tests:
         selection["warnings"].append("No tests are declared for the active target.")

@@ -104,6 +104,13 @@ def test_no_test_mapping_never_becomes_an_empty_success(design):
     assert any("No test maps" in w for w in plan["selection"]["warnings"])
 
 
+def test_a_plan_with_no_ceiling_is_always_within_budget(design):
+    design.ledger.budget.v3_submissions = None      # the default: nothing set
+    plan = verify_plan(design, changed_paths=["rtl/leaf.sv"])
+    assert plan["budget"] == {"v3_remaining": None, "v3_required": 2,
+                              "within_budget": True}
+
+
 def test_plan_fingerprint_and_budget_follow_actual_inputs(design):
     design.ledger.budget.v3_submissions = 1
     first = verify_plan(design, changed_paths=["rtl/leaf.sv"])

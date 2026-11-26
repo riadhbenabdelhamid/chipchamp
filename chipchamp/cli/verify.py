@@ -67,9 +67,11 @@ def verify_plan_cmd(ctx, changed_paths, base, seeds, out):
             echo(escape(line))
         for name in selection["selected_tests"]:
             echo(f"  {name}: {'; '.join(selection['reasons'][name])}")
+        left = result["budget"]["v3_remaining"]
         echo(f"{result['test_jobs']} test/seed jobs selected; "
              f"{result['declared_suite_jobs']} in the declared suite; "
-             f"{result['budget']['v3_remaining']} V3 submissions remain.")
+             + ("no V3 submission limit is set." if left is None
+                else f"{left} V3 submissions remain."))
         if not result["budget"]["within_budget"]:
             echo("[yellow]The selected run exceeds the remaining V3 budget.[/]")
         for warning in selection["warnings"]:

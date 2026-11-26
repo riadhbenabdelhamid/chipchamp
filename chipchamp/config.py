@@ -345,12 +345,33 @@ class Workspace:
         self.config_warnings: list[str] = [
             f"config.toml: section [{k}] is not a setting Chipchamp reads — ignored"
             for k in self.config if k not in KNOWN_SECTIONS]
+        self.config_warnings += self._budget_warnings()
         # source-of-truth map (SPEC §12.5): which files are generated, from what
         self.generated: list[dict] = self.config.get("generated", [])
         self._load_targets()
         self._load_design_md()
         self._load_tests()
         self._load_policy()
+
+    def _budget_warnings(self) -> list[str]:
+        """A limit that cannot be read is no limit at all, so it is said out
+        loud: a typo must not pass for a ceiling the user believes is set."""
+        from .policy.budgets import CONFIG_KEYS, parse_limit
+        sec = (self.config.get("budgets") or {}).get("default") or {}
+        if not isinstance(sec, dict):
+            return ["config.toml: [budgets.default] is not a table — ignored"]
+        out = []
+        for key in sorted(sec):
+            if key not in CONFIG_KEYS.values():
+                out.append(f"config.toml: [budgets.default] {key} is not a "
+                           f"setting Chipchamp reads — ignored")
+                continue
+            kind = float if key in ("license_hours", "cpu_hours") else int
+            problem = parse_limit(sec[key], kind)[1]
+            if problem:
+                out.append(f"config.toml: [budgets.default] {key} = {problem} "
+                           f"— ignored, so this is NOT limited")
+        return out
 
     def generated_globs(self) -> list[str]:
         return [g for entry in self.generated for g in entry.get("outputs", [])]
@@ -465,12 +486,17 @@ class Workspace:
         return ContextACL(deny=ctx.get("deny", []), allow=ctx.get("allow", []))
 
     def budget(self) -> Budget:
-        b = self.config.get("budgets", {}).get("default", {})
+        """Ceilings from ``[budgets.default]``. A key that is absent (or says
+        "unlimited") is no limit — nothing is capped until the project asks."""
+        from .policy.budgets import parse_limit
+        b = (self.config.get("budgets") or {}).get("default") or {}
+        if not isinstance(b, dict):
+            b = {}
         return Budget(
-            v3_submissions=b.get("v3_submissions_per_task", 3),
-            license_hours=b.get("license_hours", 24.0),
-            cpu_hours=b.get("cpu_hours", 200.0),
-            model_tokens=b.get("model_tokens", 2_000_000))
+            v3_submissions=parse_limit(b.get("v3_submissions_per_task"), int)[0],
+            license_hours=parse_limit(b.get("license_hours"), float)[0],
+            cpu_hours=parse_limit(b.get("cpu_hours"), float)[0],
+            model_tokens=parse_limit(b.get("model_tokens"), int)[0])
 
     def guards(self, *, headless: bool = False) -> GuardConfig:
         """Loop-guard knobs from ``[agent.guards]`` (see policy.guards)."""

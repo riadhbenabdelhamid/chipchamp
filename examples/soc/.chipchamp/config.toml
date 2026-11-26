@@ -59,11 +59,15 @@ max_parallel = 4
 deny = ["pdk/**", "**/*.lic"]   # never read into model context (IP/PDK)
 # allow = ["pdk/README.md"]      # exceptions to deny
 
-[budgets.default]
-v3_submissions_per_task = 8   # heavy jobs (regression, FPGA, RTL-to-GDSII) per task
-license_hours = 24
-cpu_hours = 200               # reported in budget snapshots; not enforced
-model_tokens = 5000000
+# Budgets are optional: nothing is capped until you set a number here. When a
+# ceiling is reached an interactive session asks before going on, and a
+# headless run stops. Usage is counted from the start of the session.
+# [budgets.default]
+# v3_submissions_per_task = 8   # heavy jobs: regression, FPGA, RTL-to-GDSII, mutation
+# license_hours = 24            # run time of jobs that hold a license seat
+# cpu_hours = 200               # run time of all jobs (enforced by mutation runs)
+# model_tokens = 5000000        # tokens spent on model calls
+# A value of "unlimited" lifts a ceiling from config.local.toml; 0 allows none.
 
 [agent.guards]
 # Loop guards, tuned on headless campaigns. require_report_done is unset:

@@ -188,7 +188,7 @@ def run_mutations(ctx, changed_paths=None, tests=None, seeds=None, base="HEAD",
         ok, why = ctx.ledger.can_submit_v3()
         if not ok:
             return why
-        if ctx.ledger.cpu_seconds >= ctx.ledger.budget.cpu_hours * 3600:
+        if ctx.ledger.cpu_seconds_left() <= 0:
             return "CPU-hour budget exhausted"
         return ""
 
@@ -240,10 +240,10 @@ def run_mutations(ctx, changed_paths=None, tests=None, seeds=None, base="HEAD",
             if not ok:
                 raise LimitReached(why)
         runner.deadline = min(deadline, time.monotonic() + timeout,
-                              time.monotonic() + max(0, ctx.ledger.budget.cpu_hours * 3600 - ctx.ledger.cpu_seconds))
+                              time.monotonic() + ctx.ledger.cpu_seconds_left())
         if plan.license_features:
-            runner.deadline = min(runner.deadline, time.monotonic() + max(0,
-                ctx.ledger.budget.license_hours * 3600 - ctx.ledger.license_seconds))
+            runner.deadline = min(runner.deadline,
+                                  time.monotonic() + ctx.ledger.license_seconds_left())
         runner.license_wait_s = max(0, runner.deadline - time.monotonic())
         if ctx.runner.license_wait_s is not None:
             runner.license_wait_s = min(runner.license_wait_s, ctx.runner.license_wait_s)

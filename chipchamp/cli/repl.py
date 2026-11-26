@@ -559,9 +559,11 @@ def _raise_budget_once(c, kind: str) -> None:
     what tomorrow's run gets. Shared by every surface that can ask a human
     (the terminal prompt here, the editor's permission prompt over ACP)."""
     b = c.ledger.budget
-    if kind == "license_hours":
+    # Only a ceiling that is set can be reached, so there is always a number
+    # here; the guard is for a caller that asks anyway.
+    if kind == "license_hours" and b.license_hours is not None:
         b.license_hours += 4.0
-    elif kind == "v3_submissions":
+    elif kind == "v3_submissions" and b.v3_submissions is not None:
         b.v3_submissions += 1
 
 

@@ -879,6 +879,26 @@ adapter is an independent integration and is not affiliated with or endorsed
 by AMD; Chipchamp ships none of RapidWright's code — the package is installed
 from PyPI under its own license and runs in its own process.
 
+## Budgets (optional)
+
+Chipchamp does not cap anything by default. If you want a ceiling, set it in
+`.chipchamp/config.toml`:
+
+```toml
+[budgets.default]
+v3_submissions_per_task = 8   # heavy jobs: regression, FPGA, RTL-to-GDSII, mutation
+license_hours = 24            # run time of jobs that hold a license seat
+cpu_hours = 200               # run time of all jobs (enforced by mutation runs)
+model_tokens = 5000000        # tokens spent on model calls
+```
+
+Each key is independent, and a key you leave out stays unlimited. Usage is
+counted from the start of the session. When a ceiling is reached, an
+interactive session asks whether to go on and a headless run stops. `0` is a
+real ceiling (none allowed); write `"unlimited"` in `config.local.toml` to lift
+a ceiling the project config sets. A value Chipchamp cannot read is reported at
+startup and is not enforced.
+
 ## Reaching the internet (read-only)
 
 Three agent tools let the loop *read* external information — never download or execute:
