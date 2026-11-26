@@ -31,7 +31,8 @@ from typing import Optional
 
 class McpClient:
     def __init__(self, name: str, command: list[str], cwd: Optional[str] = None,
-                 timeout: float = 20.0, image_dir: Optional[str] = None):
+                 timeout: float = 20.0, image_dir: Optional[str] = None,
+                 env: Optional[dict] = None):
         self.name = name
         self.command = command
         self.timeout = timeout
@@ -48,9 +49,12 @@ class McpClient:
             err = open(self.stderr_log, "a")
         except OSError:
             err = subprocess.DEVNULL
+        # `env` ADDS to the inherited environment (a server an editor hands
+        # over names its own variables; it still needs PATH and HOME)
         self._proc = subprocess.Popen(
             command, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=err, text=True, bufsize=1)
+            stderr=err, text=True, bufsize=1,
+            env={**os.environ, **{str(k): str(v) for k, v in env.items()}} if env else None)
         self._q: Queue = Queue()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
@@ -232,7 +236,8 @@ def load_mcp_tools(config: dict, cwd: Optional[str] = None,
                  f"(check [mcp.servers.{name}] command in config.toml)")
             continue
         try:
-            client = McpClient(name, cmd, cwd=cwd, image_dir=image_dir)
+            client = McpClient(name, cmd, cwd=cwd, image_dir=image_dir,
+                               env=spec.get("env") if isinstance(spec.get("env"), dict) else None)
         except Exception as e:   # unreachable server: skip, don't break the agent
             warn(f"MCP server '{name}' failed to start: {type(e).__name__}: {e}")
             continue

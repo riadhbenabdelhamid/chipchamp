@@ -37,7 +37,8 @@ Icarus, Yosys, Verible, SymbiYosys, eqy, GHDL) — no mocks:
 | **Agent loop + CLI** — model-driven loop, scripted playbooks (P1 triage, P6 lint), headless + REPL | ✅ | §7.1, §8.2 |
 
 A gap-closure pass then implemented most of what the spec described beyond M0 —
-multi-agent orchestration, MCP (server + client), STA + timing gate, a register-map
+multi-agent orchestration, MCP (server + client), an ACP agent server for editors,
+STA + timing gate, a register-map
 compiler with a source-of-truth map, waivers-as-data, FuseSoC/Bender ingestion,
 FST, cocotb, prompt-injection flagging, `mr.prepare`, model routing, an APB
 protocol pack with a live formal proof, ChipchampBench, a red-team suite, a CI gate,
@@ -790,6 +791,68 @@ generating never times out; and when a call does time out, the session offers a
 one-key **retry with a doubled budget** (or `/router on` to auto-switch to a
 faster model). A cold first call also says so, since a large model can take a
 while to load.
+
+## Inside your editor (Agent Client Protocol)
+
+The Agent Client Protocol (ACP) is the open standard an editor uses to host an
+external coding agent in its own panel. `chipchamp acp` serves the same agent
+loop the terminal runs, over stdio, so the conversation, every tool call, every
+diff and every approval prompt appear in the editor instead of a terminal.
+
+In Zed, add an entry to `settings.json`, then pick **Chipchamp** when starting
+a new thread in the Agent Panel:
+
+```json
+{
+  "agent_servers": {
+    "Chipchamp": {
+      "type": "custom",
+      "command": "/path/to/chipchamp/.venv/bin/chipchamp",
+      "args": ["acp"],
+      "env": {}
+    }
+  }
+}
+```
+
+Any other ACP client works the same way: it starts `chipchamp acp` and talks to
+it. The flags are `--model`, `--provider` and `--max-steps`, as on the root
+command.
+
+What the editor gets:
+
+- **The working repo follows the editor.** Each session works in the project
+  that contains the folder the editor names (the nearest `.chipchamp/`, else
+  the git root). `chipchamp --root <path> acp` or `CHIPCHAMP_ROOT` pins one.
+- **Live output.** Model text and reasoning stream as they are produced. Each
+  tool call is a card with its kind, the files it touches (clickable, with
+  line numbers for lint and compile diagnostics) and its result.
+- **Real diffs.** `fs.write` and `fs.edit` are shown as before/after diffs,
+  not as tool arguments.
+- **Approvals in the editor.** The three autonomy modes (`normal`, `auto`,
+  `plan`) appear in the editor's mode selector. In `plan` mode every edit and
+  job asks first, with the proposed diff in the prompt; "always allow" is
+  remembered per tool for the session. A deletion is confirmed one by one in
+  every mode. A budget ceiling asks the same way.
+- **Cancel that stops work.** Cancelling a turn interrupts the model call or
+  the running job at once, kills the job's process tree, and leaves a
+  transcript the next message can continue from.
+- **The plan.** The agent's `plan.update` checklist is the editor's plan view.
+- **Saved conversations.** Sessions are the same files the terminal writes
+  under `.chipchamp/sessions/`: the editor can list, reload (with the history
+  replayed) and resume them, and `chipchamp --resume <id>` opens one started
+  in the editor.
+- **Slash commands.** `/undo`, `/clear`, `/skill`, and one command per skill
+  playbook in the workspace (`/<skill> <task>` runs the task with it).
+- **The editor's MCP servers.** Stdio MCP servers the editor passes for a
+  session are added to the workspace's own.
+
+One turn runs at a time per `chipchamp acp` process: a second conversation can
+be opened, listed or reconfigured while one is working, and its prompt waits
+its turn. Not implemented: image and audio prompts, HTTP/SSE MCP servers, and
+routing file reads and writes through the editor's unsaved buffers. Everything
+that is not a protocol message (logs, tool chatter) goes to stderr; in Zed,
+`dev: open acp logs` shows the exchange.
 
 ## Headless checkpoint analysis (RapidWright)
 

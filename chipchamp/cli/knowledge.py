@@ -592,3 +592,21 @@ def mcp_serve(ctx):
     """Serve the design DB / jobs / waves as a read-only MCP server on stdio."""
     from ..mcp import McpServer
     McpServer(ctx.obj["root"], ctx.obj["target"]).serve()
+
+
+@cli.command("acp")
+@click.option("--model", default=None, help="override model id for these sessions")
+@click.option("--provider", default=None,
+              help="override provider (anthropic/openai/ollama/lmstudio/…)")
+@click.option("--max-steps", default=40, help="max agent steps per task")
+@click.pass_context
+def acp_serve(ctx, model, provider, max_steps):
+    """Serve the agent to an editor over the Agent Client Protocol (stdio).
+
+    An ACP-capable editor starts this command and shows the conversation,
+    tool calls, diffs and approval prompts in its own panel. Each session
+    works in the project the editor names, unless --root pins one."""
+    from ..acp import AcpServer
+    pinned = ctx.obj["root"] if ctx.obj.get("root_how") == "--root flag" else None
+    AcpServer(pinned, ctx.obj["target"], model=model, provider=provider,
+              max_steps=max_steps).serve()

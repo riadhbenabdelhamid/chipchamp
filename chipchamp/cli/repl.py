@@ -34,7 +34,7 @@ def agent(ctx, prompt, model, provider, max_steps, plan_mode):
 # ---- interactive session (the default surface, like claude/codex) -----------
 
 # subcommands that don't make sense as in-session slash commands
-_SLASH_EXCLUDE = {"agent", "mcp-serve"}
+_SLASH_EXCLUDE = {"agent", "mcp-serve", "acp"}   # acp/mcp-serve take over stdio
 
 
 def _board_leds(c, loop):
@@ -554,6 +554,17 @@ def _context_budget(c, gw) -> int:
     return budget_for(gw, c.ws.config)
 
 
+def _raise_budget_once(c, kind: str) -> None:
+    """One task's reprieve, not a new ceiling: the budget in config is still
+    what tomorrow's run gets. Shared by every surface that can ask a human
+    (the terminal prompt here, the editor's permission prompt over ACP)."""
+    b = c.ledger.budget
+    if kind == "license_hours":
+        b.license_hours += 4.0
+    elif kind == "v3_submissions":
+        b.v3_submissions += 1
+
+
 def _make_budget_approver(c):
     """FR-BUDG-01: a ceiling pauses and ASKS. Interactive sessions can approve
     an overrun; a headless run cannot, and stops — which is the whole point of
@@ -574,13 +585,7 @@ def _make_budget_approver(c):
             ans = ""
         ok = ans == "yes"
         if ok:
-            # one task's reprieve, not a new ceiling: the budget in config is
-            # still what tomorrow's run gets
-            b = c.ledger.budget
-            if kind == "license_hours":
-                b.license_hours += 4.0
-            elif kind == "v3_submissions":
-                b.v3_submissions += 1
+            _raise_budget_once(c, kind)
         ui.info("     [green]raised for this task[/]" if ok
                 else "     [dim]stopped at the ceiling[/]")
         return ok
