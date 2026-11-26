@@ -126,7 +126,7 @@ progress_guard_after = 2     # idle turns on a green, unchanged tree -> next ste
 # max_tokens = 16384         # output cap per call
 # reasoning_effort = "low"   # for models that take one (see [model.effort_support])
 # context_chars = 0          # transcript budget before compaction (0 = never evict)
-# tool_disclosure = true     # progressive tool disclosure (default: on for local servers)
+# tool_disclosure = true     # progressive tool disclosure (default: on for ollama, lmstudio, llamacpp)
 # [model.routing]            # role -> provider:model (planner / subagent / summarizer / bulk)
 # subagent = "ollama:qwen3.5:9b"
 #

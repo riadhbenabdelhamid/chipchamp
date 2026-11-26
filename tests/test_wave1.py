@@ -358,6 +358,20 @@ def test_the_core_set_covers_the_bottom_of_the_ladder():
         assert deferred not in core, deferred
 
 
+def test_disclosure_default_follows_the_provider_and_config_wins():
+    # on by default for the local servers, where the window is the constraint
+    for ref in ("ollama:qwen3.5:9b", "lmstudio:qwen/qwen3.6-27b", "llamacpp:model.gguf"):
+        assert disclosure.enabled({}, ref) is True, ref
+    # off for hosted models, an unknown server, or no model at all
+    for ref in ("anthropic:claude-sonnet-5", "openai:gpt-4o", "vllm:x",
+                "corp:llamacpp-lookalike", "", None):
+        assert disclosure.enabled({}, ref) is False, ref
+    # an explicit setting beats the provider default, both ways
+    assert disclosure.enabled({"model": {"tool_disclosure": False}}, "llamacpp:m") is False
+    assert disclosure.enabled({"model": {"tool_disclosure": True}}, "anthropic:m") is True
+    assert disclosure.enabled({"model": {}}, "llamacpp:m") is True
+
+
 def test_disclosure_shrinks_what_is_sent_and_load_widens_it(tmp_path):
     from chipchamp.tools import all_tools
     ctx = type("C", (), {})()

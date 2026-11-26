@@ -34,6 +34,24 @@ CORE_TOOLS = {"lint.run", "sim.run", "sim.list_tests", "job.log",
               "job.status", "job.list"}
 
 
+# Servers where the context window is the binding constraint, so disclosure is
+# on unless the workspace says otherwise. Keyed by provider name: the first
+# part of a gateway ref ("llamacpp:qwen3.5-9b"). llama.cpp was missing from
+# this list while Ollama and LM Studio were on it, although all three serve
+# the same local models with the same small windows.
+DEFAULT_ON_PROVIDERS = {"ollama", "lmstudio", "llamacpp"}
+
+
+def enabled(config: dict, gateway_ref: str) -> bool:
+    """Whether a session starts with progressive disclosure. An explicit
+    `[model] tool_disclosure` always wins; otherwise it follows the provider.
+    One decision for every surface (terminal, editor), so they cannot drift."""
+    model_cfg = (config or {}).get("model") or {}
+    if "tool_disclosure" in model_cfg:
+        return bool(model_cfg["tool_disclosure"])
+    return str(gateway_ref or "").split(":", 1)[0] in DEFAULT_ON_PROVIDERS
+
+
 def core_names(tools: dict) -> set[str]:
     return {n for n, t in tools.items()
             if t.group in CORE_GROUPS or n in CORE_TOOLS}

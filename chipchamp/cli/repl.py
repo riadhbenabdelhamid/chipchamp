@@ -688,9 +688,8 @@ def _interactive(ctx_obj, prompt=None, model=None, provider=None, max_steps=40,
     # context window is the binding constraint (the full catalog is ~8.4k
     # tokens of schema on every request; the core set is ~2.1k). Frontier
     # models keep the whole catalog unless the workspace says otherwise.
-    disclose = c.ws.config.get("model", {}).get(
-        "tool_disclosure",
-        str(getattr(gw, "ref", "")).startswith(("ollama:", "lmstudio:")))
+    from ..agent import disclosure
+    disclose = disclosure.enabled(c.ws.config, getattr(gw, "ref", ""))
     c.budget_approver = _make_budget_approver(c)
     loop = AgentLoop(c, gw, session=sess, max_steps=max_steps,
                      on_event=events, tools=tool_set,

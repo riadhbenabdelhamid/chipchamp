@@ -288,7 +288,7 @@ class AcpServer:
 
     def _open(self, root: str, saved, mcp_servers) -> _Sess:
         """Build a live session the same way the terminal session is built."""
-        from ..agent import AgentLoop, NullGateway, Session
+        from ..agent import AgentLoop, NullGateway, Session, disclosure
         from ..cli.model import _build_router
         from ..cli.repl import _AutonomyMode, _context_budget
         from ..config import Workspace
@@ -307,9 +307,7 @@ class AcpServer:
             on_warning=lambda m: self.log(f"chipchamp acp: mcp: {m}"))
         store = str(c.ws.dot / "sessions")
         session = saved or Session.new(store, target=c.target_name)
-        disclose = c.ws.config.get("model", {}).get(
-            "tool_disclosure",
-            str(getattr(gw, "ref", "")).startswith(("ollama:", "lmstudio:")))
+        disclose = disclosure.enabled(c.ws.config, getattr(gw, "ref", ""))
         holder: list[_Sess] = []
         loop = AgentLoop(
             c, gw if has_model else NullGateway(), session=session,
