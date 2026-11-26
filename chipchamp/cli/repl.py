@@ -882,10 +882,32 @@ def _chip_banner(proj: str, root: str, fill: str = "") -> list[str]:
     ]
 
 
+def _banner_model(ref: str) -> str:
+    """The model as the banner names it. A local server reports the weights
+    file's full path as the model id; the file name says which model it is,
+    and the directories in front of it are what pushed the line off the
+    screen. Ids that merely contain a slash (``qwen/qwen3-coder``) are names,
+    not paths, and are left whole."""
+    prov, sep, model = ref.partition(":")
+    if not sep:
+        prov, model = "", ref
+    if not model.startswith(("/", "~")):
+        return ref
+    return prov + sep + (model.rstrip("/").rsplit("/", 1)[-1] or model)
+
+
+# below this much room beside the chip, the info goes under it instead
+_BANNER_MIN_INFO = 30
+
+
 def _print_banner(c, gw, has_model, reason, n_mcp, how="", plan_on=False,
                   mode=None):
     """Die shot on the left, session info silkscreened beside it — one compact
-    block instead of the chip floating above a paragraph."""
+    block instead of the chip floating above a paragraph.
+
+    The info is wrapped inside its own column. Left to the terminal, a long
+    line (a model served from a file path, a deep repo) wrapped to column 0
+    and its tail ran straight through the middle of the chip."""
     from rich.text import Text
     proj = c.ws.config.get("project", {}).get("name") or c.ws.default_target
     nmods = len(c.ws.db().modules)
@@ -895,7 +917,7 @@ def _print_banner(c, gw, has_model, reason, n_mcp, how="", plan_on=False,
             f"[dim]repo[/] {c.ws.root}" + (f" [dim]({how})[/]" if how else "")]
     line = f"[dim]target[/] {c.target_name} [dim]({nmods} modules)[/]"
     if has_model:
-        line += f"  [dim]·  model[/] {gw.ref}"
+        line += f"  [dim]·  model[/] {_banner_model(gw.ref)}"
     if n_mcp:
         line += f"  [dim]·  mcp[/] {n_mcp} tool(s)"
     if plan_on:
@@ -915,20 +937,34 @@ def _print_banner(c, gw, has_model, reason, n_mcp, how="", plan_on=False,
         info.append(f"[dim]autonomy:[/] [bold {mode.color}]{mode.name}[/] "
                     f"[dim]— {_MODE_DESC[mode.name]} · shift-tab or /mode[/]")
     echo("")
+    con = _console()
     col = max(Text.from_markup(ln).cell_len for ln in chip) + 2
-    for i in range(max(len(chip), len(info))):
-        left = chip[i] if i < len(chip) else ""
-        right = info[i] if i < len(info) else ""
-        pad = " " * (col - (Text.from_markup(left).cell_len if left else 0))
-        # The two halves are printed as one Text so they can be highlighted
-        # differently: the chip is a hand-styled graphic and the repr
-        # highlighter must not recolor its version digits, while the info
-        # beside it keeps the highlighting it has always had.
-        out = Text.from_markup(left)
-        if right:
-            out.append(pad)
-            out.append_text(_console().render_str(right, highlight=True) if _console()
-                            else Text.from_markup(right))
+    room = (con.size.width if con else 80) - col
+    beside = room >= _BANNER_MIN_INFO
+    # The two halves are styled differently: the chip is a hand-styled graphic
+    # and the repr highlighter must not recolor its version digits, while the
+    # info beside it keeps the highlighting it has always had.
+    rows: list = []
+    for ln in info:
+        text = con.render_str(ln, highlight=True) if con else Text.from_markup(ln)
+        if con and beside:
+            rows.extend(text.wrap(con, room))
+        else:
+            rows.append(text)
+    if not beside:
+        # too narrow for two columns: the chip alone, then the info under it
+        # at full width, where the terminal's own wrapping is harmless
+        for ln in chip:
+            echo(Text.from_markup(ln))
+        for text in rows:
+            echo(text)
+        echo("")
+        return
+    for i in range(max(len(chip), len(rows))):
+        out = Text.from_markup(chip[i]) if i < len(chip) else Text()
+        if i < len(rows):
+            out.append(" " * (col - out.cell_len))
+            out.append_text(rows[i])
         echo(out)
     echo("")
 

@@ -416,6 +416,58 @@ def test_banner_highlights_the_info_but_not_the_chip(monkeypatch):
     assert "\x1b[35m/repo/" in out and "\x1b[95mpath" in out
 
 
+
+def _banner(monkeypatch, width, ref, root="/repo/path"):
+    import io
+    from types import SimpleNamespace as NS
+
+    from rich.console import Console
+
+    from chipchamp import cli
+    con = Console(file=io.StringIO(), force_terminal=False, color_system=None,
+                  width=width)
+    monkeypatch.setattr(cli, "_con", con)
+    ws = NS(config={"project": {"name": "soc_top"}}, root=root,
+            default_target="t", db=lambda: NS(modules={"a": 1}))
+    cli._print_banner(NS(ws=ws, target_name="t"), NS(ref=ref), True, "", 2)
+    return [ln for ln in con.file.getvalue().split("\n") if ln.strip()]
+
+
+def test_a_long_banner_line_never_runs_through_the_chip(monkeypatch):
+    """A long line used to be left to the terminal, which wrapped it to column
+    0: the tail of the model name landed between two rows of the chip."""
+    ref = "lmstudio:some-publisher/" + "a-long-model-name-" * 6 + "q4_k_m"
+    lines = _banner(monkeypatch, 80, ref, root="/a/deep/" + "dir/" * 20 + "repo")
+    chip = lines[:5]
+    assert chip[0].lstrip().startswith("┌") and chip[4].lstrip().startswith("└")
+    for ln in chip[1:4]:
+        assert ln.lstrip().startswith("─┤"), ln        # the chip stays whole
+    col = chip[1].index("├─") + 4                       # where the info starts
+    for ln in lines:
+        assert len(ln) <= 80
+        assert ln[:col].strip() == "" or ln in chip, ln  # nothing left of it
+    flat = "".join(ln[col:].strip() for ln in lines)
+    assert ref.replace("-", "") in flat.replace("-", "")  # folded, not cut
+
+
+def test_a_narrow_terminal_puts_the_info_under_the_chip(monkeypatch):
+    lines = _banner(monkeypatch, 40, "ollama:qwen3.5:9b")
+    assert [ln.strip()[0] for ln in lines[:5]] == ["┌", "─", "─", "─", "└"]
+    assert all("┤" not in ln and "├" not in ln for ln in lines[5:])
+    assert lines[5].startswith("agentic")               # full width, under it
+    assert all(len(ln) <= 40 for ln in lines)
+
+
+def test_banner_names_a_file_served_model_by_its_file():
+    from chipchamp.cli.repl import _banner_model
+    assert _banner_model("llamacpp:/srv/models/tiny/tiny-q4.gguf") == "llamacpp:tiny-q4.gguf"
+    assert _banner_model("/srv/models/tiny-q4.gguf") == "tiny-q4.gguf"
+    # a slash inside a name is not a path, and a provider is never dropped
+    for ref in ("lmstudio:qwen/qwen3-coder", "ollama:qwen3.5:9b",
+                "anthropic:claude-sonnet-5", "llamacpp:/", ""):
+        assert _banner_model(ref) == ref
+
+
 def test_failure_waves_hook_is_silent_on_any_error():
     from types import SimpleNamespace as NS
     from chipchamp.cli import _print_failure_waves
