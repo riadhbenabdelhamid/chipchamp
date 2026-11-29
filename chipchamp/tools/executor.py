@@ -58,12 +58,14 @@ def coerce_args(args: dict, schema: dict) -> dict:
     return out
 
 
-def stringify(result) -> str:
-    """A bounded text form of a result, for scanning and transcripts."""
+def stringify(result, limit: int = 12000) -> str:
+    """A bounded text form of a result, for scanning and transcripts. `limit`
+    is the session's result size (chipchamp.limits) when the caller has one."""
+    limit = max(1000, int(limit or 12000))
     try:
-        return json.dumps(result)[:12000]
+        return json.dumps(result)[:limit]
     except (TypeError, ValueError):
-        return str(result)[:12000]
+        return str(result)[:limit]
 
 
 def invoke(ctx, tool: Tool, args: Optional[dict] = None, *,

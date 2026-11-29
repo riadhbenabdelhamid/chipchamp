@@ -505,12 +505,42 @@ def agent_spawn(ctx: ToolContext, tasks=None, max_concurrent: int = 4) -> dict:
     results = orch.run([SubagentTask(role=t["role"], prompt=t.get("prompt", ""),
                                      label=t.get("label") or t["role"])
                         for t in tasks])
-    return truncate({
-        "subagents": [{"label": r.label, "role": r.role, "steps": r.steps,
-                       "jobs": r.jobs, "edited": r.edited,
-                       "error": r.error, "findings": r.text} for r in results],
-        "note": "their job records and edits are now yours; validate with "
-                "policy.check / report.done as usual"}, max_items=16)
+    return spawn_result(ctx, results, orch.run_dir)
+
+
+def spawn_result(ctx: ToolContext, results, run_dir: str = "") -> dict:
+    """What the parent is told about a fan-out.
+
+    Every report used to be cut at 4,000 characters here, so a subagent that
+    wrote a careful review had most of it dropped on the way back and the
+    parent, seeing fragments, ran the whole fan-out again. The full text is in
+    a file now; what is inlined is an equal share of one tool result, and a
+    report that does not fit says how much is missing and where to read it.
+    """
+    room = int(getattr(getattr(ctx, "limits", None), "result_chars", 0) or 12000)
+    share = max(1200, (room - 500) // max(1, len(results)) - 350)
+    subs = []
+    for r in results:
+        text = r.text or ""
+        if len(text) > share:
+            where = (f"the full report is in {r.report} — read it with fs.read"
+                     if r.report else "the rest was not saved")
+            text = text[:share] + f"\n…[{len(r.text) - share} more chars: {where}]"
+        entry = {"label": r.label, "role": r.role, "steps": r.steps,
+                 "jobs": r.jobs, "edited": r.edited, "error": r.error,
+                 "findings": text}
+        if r.stopped:
+            entry["stopped"] = r.stopped
+        if r.report:
+            entry["report"] = r.report
+        subs.append(entry)
+    note = ("their job records and edits are now yours; validate with "
+            "policy.check / report.done as usual")
+    if run_dir:
+        note += (f". Full reports and transcripts: {ctx.rel(run_dir)}/ — a "
+                 f"report marked `stopped` is partial, not a reason to re-run "
+                 f"the whole fan-out")
+    return {"subagents": subs, "note": note}
 
 
 # which capability each role should be routed to when a router is configured

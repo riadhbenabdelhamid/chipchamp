@@ -29,6 +29,8 @@ LEDGER_TAG = "[workspace ledger]"
 class RunState:
     final_text: str = ""
     budget_stop: str = ""
+    step_limit: bool = False       # the steps ran out with the task unfinished
+    answered: bool = False         # ended on a genuine, complete final answer
     step: int = 0
     empty_turns: int = 0
     length_stops: int = 0

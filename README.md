@@ -879,7 +879,7 @@ adapter is an independent integration and is not affiliated with or endorsed
 by AMD; Chipchamp ships none of RapidWright's code — the package is installed
 from PyPI under its own license and runs in its own process.
 
-## Budgets (optional)
+## Limits (optional)
 
 Chipchamp does not cap anything by default. If you want a ceiling, set it in
 `.chipchamp/config.toml`:
@@ -898,6 +898,40 @@ interactive session asks whether to go on and a headless run stops. `0` is a
 real ceiling (none allowed); write `"unlimited"` in `config.local.toml` to lift
 a ceiling the project config sets. A value Chipchamp cannot read is reported at
 startup and is not enforced.
+
+Steps work the same way: an agent keeps going until it is done unless you set a
+limit.
+
+```toml
+[agent]
+max_steps = 60                # the main agent, per request (also --max-steps)
+
+[agent.subagent_steps]
+default = 30                  # every subagent of a fan-out
+reviewer = 12                 # or a single role
+```
+
+A run that reaches its limit stops and says so. A subagent that reaches it is
+asked once more, without tools, to write up what it found, so its work is not
+lost. With no step limit and no token budget, only you (Ctrl-C) or the loop
+guards stop an agent that goes in circles.
+
+**Subagent reports are files.** Each subagent of a fan-out saves its
+conversation as it runs and its full report when it ends, under
+`.chipchamp/subagents/<run>/`. The main agent gets each report inline when it
+fits and a pointer to the file when it does not.
+
+**Sizes follow the model's context window.** How long the transcript may grow
+before old tool results are evicted, how large one tool result may be and how
+much one file read returns are derived from the window: `num_ctx` under
+`[model.options]` when you state one, otherwise what the server reports
+(llama.cpp and LM Studio do). With no information they fall back to 60,000,
+12,000 and 8,000 characters, sized for a 32k-token model. These stay finite
+because the window is a hard limit, but each can be set under `[model]`:
+`context_chars` (`0` = never evict), `result_chars`, `read_chars`.
+`chipchamp model --showconfig` prints the values in use. Eviction happens in
+batches, down to 60% of the transcript size, because every eviction makes a
+local server read the whole prompt again.
 
 ## Reaching the internet (read-only)
 

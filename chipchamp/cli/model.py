@@ -567,6 +567,13 @@ def _show_model_config(c) -> None:
     eff = resolve_effort(c.ws.dot, ref, c.ws.config)
     opts = resolve_opts(c.ws.dot, ref, c.ws.config)
     to = resolve_timeout(c.ws.dot, ref, c.ws.config)
+    try:
+        from ..limits import limits_for
+        gw = _build_gateway(c)[0]
+        if gw is not None:
+            echo(f"  [bold]context sizes[/] [dim]{limits_for(gw, c.ws.config).describe()}[/]")
+    except Exception:
+        pass
     echo("  [bold]chipchamp overrides[/] [dim](sent on top of the above)[/]:")
     echo(f"    [green]{'effort':22}[/] {eff or '(none)'}")
     echo(f"    [green]{'timeout':22}[/] {_fmt_secs(to)}")

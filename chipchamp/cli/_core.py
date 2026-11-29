@@ -85,7 +85,8 @@ def _emit(obj, as_json):
 @click.option("--model", default=None, help="override model id for this session")
 @click.option("--provider", default=None,
               help="override provider (anthropic/openai/ollama/lmstudio/…)")
-@click.option("--max-steps", default=40, help="max agent steps per task")
+@click.option("--max-steps", default=None, type=int,
+              help="max agent steps per task (default: [agent] max_steps, else no limit)")
 @click.option("--plan", "plan_mode", is_flag=True, default=None,
               help="plan mode: approve each edit/job before it runs")
 @click.option("--continue", "continue_last", is_flag=True, default=False,

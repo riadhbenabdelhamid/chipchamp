@@ -9,11 +9,13 @@ should be used instead.
 """
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Callable, Optional
 
 from ..tools import all_tools
 from ..tools.context import ToolContext
+from ..limits import EVICT_TO
 from ..tools.executor import coerce_args, invoke, stringify  # noqa: F401
 from . import disclosure, retry, teachings, working_set
 from .runstate import LEDGER_TAG, RunState, VerificationTracker, WorkspaceLedger  # noqa: F401
@@ -94,7 +96,8 @@ class AgentLoop:
     _GATE_EXCLUDE = {"report.done", "evidence.bundle", "policy.check"}
 
     def __init__(self, ctx: ToolContext, gateway: ModelGateway,
-                 session: Optional[Session] = None, max_steps: int = 40,
+                 session: Optional[Session] = None,
+                 max_steps: Optional[int] = None,
                  on_event: Optional[Callable[[str, dict], None]] = None,
                  tools: Optional[dict] = None,
                  system_suffix: str = "",
@@ -105,8 +108,18 @@ class AgentLoop:
                  require_report_done: bool = False,
                  max_narration_nudges: int = 1,
                  verify_every_n_writes: int = 0,
-                 progress_guard_after: int = 0):
-        """`tools` restricts the catalog (least-privilege subagents, FR-MA-01);
+                 progress_guard_after: int = 0,
+                 final_report: bool = False):
+        """`max_steps` bounds one run; None is no limit, and the default. A
+        run that reaches it stops and says so (`step_limit` in the result).
+
+        `final_report` is for a run nobody is watching — a subagent. Whatever
+        ends it short of a real answer, it still hands something back: at the
+        step limit the model is asked once more, with no tools, to write up
+        what it found; on any other stop the loop returns the notes the model
+        made along the way.
+
+        `tools` restricts the catalog (least-privilege subagents, FR-MA-01);
         `system_suffix` appends role instructions to the system prompt. In plan
         mode `gate_permissions` (e.g. {"write","submit"}) names the permission
         tiers that must be `approver`-approved before a tool runs.
@@ -126,7 +139,8 @@ class AgentLoop:
         self.router = router
         self.need = need
         self.session = session
-        self.max_steps = max_steps
+        self.max_steps = None if max_steps is None else max(0, int(max_steps))
+        self.final_report = bool(final_report)
         # Shield the loop from its observer: a crash in a UI/event callback
         # (e.g. rendering an unexpected result shape) must never kill an
         # autonomous run — one did, via a dict-valued summary in job_done.
@@ -284,7 +298,9 @@ class AgentLoop:
                                                     "to": best, "reason": "proactive"})
                     self.gateway = gw
                     self._models_used.append(best)
-        for st.step in range(self.max_steps):
+        steps = (itertools.count() if self.max_steps is None
+                 else range(self.max_steps))
+        for st.step in steps:
             # the token ceiling is checked HERE, not advertised in the prompt:
             # telling a model its budget is not a budget (§12.4 FR-BUDG-01)
             ok, why = self.ctx.ledger.can_spend_tokens()
@@ -305,8 +321,12 @@ class AgentLoop:
             # body is re-fetchable through the job id left in its place, which
             # is the one structural advantage a hardware agent has here.
             if self.context_budget:
+                # down to EVICT_TO of the budget, not just under it: each
+                # eviction makes the server re-read the prompt, so do it in
+                # batches rather than on every step (see working_set.compact)
                 transcript, moved = working_set.compact(
                     transcript, budget_chars=self.context_budget,
+                    target_chars=int(self.context_budget * EVICT_TO),
                     pinned=self.fetched_paths)
                 if moved["compacted"]:
                     self.on_event("compacted", moved)
@@ -363,6 +383,10 @@ class AgentLoop:
                     # let the REPL offer a bigger-budget retry (interactive)
                     out.update(timed_out=True, ref=self.gateway.ref,
                                timeout=getattr(self.gateway, "timeout", None))
+                if self.final_report:
+                    # the model cannot be asked again — it is what failed —
+                    # but what it worked out before failing is not lost
+                    out["notes"] = notes_from(transcript)
                 return out
             st.call_retries += getattr(resp, "_retries", 0)
             # the usage rides on the event so a live status line can count the
@@ -481,7 +505,7 @@ class AgentLoop:
                         if real == "sim.run":
                             sim_fail_sig = _sim_failure_signature(inp, result)
                 results.append({"id": call["id"], "name": real,
-                                "output": _stringify(result)})
+                                "output": stringify(result, self._result_chars())})
                 self.on_event("tool_result", {"name": real, "result": result})
             transcript.append({"role": "tool", "content": results})
             for tag, msg in pending_teach:
@@ -575,6 +599,17 @@ class AgentLoop:
                     and self._try_switch("stall", "debugger", transcript)):
                 st.stall = 0
                 st.last_lint_err = None
+        else:
+            # the steps ran out with the model still mid-task
+            st.step_limit = True
+        if self.final_report and not (st.answered or st.reported_done):
+            st.final_text = self._write_final_report(system, transcript, st)
+        elif st.step_limit:
+            note = (f"(stopped: reached the limit of {self.max_steps} steps before "
+                    f"finishing — say \"continue\" to go on, or raise "
+                    f"[agent] max_steps / --max-steps)")
+            st.final_text = st.final_text + "\n\n" + note if st.final_text else note
+            self.on_event("assistant", {"text": note, "synthetic": True})
         if self.router is not None:
             self._record_telemetry(st.reported_done)
         # Park on anything still running (FR-JOB-04). The session records it so
@@ -587,7 +622,7 @@ class AgentLoop:
             self.session.task_frame["parked_task"] = user_prompt
             self.session.save()
         return {"text": st.final_text, "steps": st.step + 1,
-                "budget_stop": st.budget_stop,
+                "budget_stop": st.budget_stop, "step_limit": st.step_limit,
                 "pending_jobs": list(self.ctx.pending_jobs),
                 "tokens": self.ctx.ledger.tokens_used,
                 "model": self.gateway.ref,
@@ -636,6 +671,7 @@ class AgentLoop:
                     and self._try_switch("giveup", self.need, transcript)):
                 st.narration_nudges = 0
                 return True
+            st.answered = True
             return False  # a genuine, complete final answer
         # Otherwise the turn produced no actionable output: it was either
         # empty, or CUT OFF at the token ceiling (finish_reason=length) — a
@@ -696,8 +732,11 @@ class AgentLoop:
                           .get("num_ctx") or 0)
         except (TypeError, ValueError, AttributeError):
             return
+        if num_ctx <= 0:    # not declared: use what the server reported, if it did
+            num_ctx = int(getattr(getattr(getattr(self, "ctx", None), "limits", None),
+                                  "window_tokens", 0) or 0)
         if num_ctx <= 0:
-            return          # no declared window: nothing to compare against
+            return          # no known window: nothing to compare against
         import json as _json
         tools = sum(len(_json.dumps(t.get("schema", {})))
                     + len(t.get("description", "")) for t in self._api_tools)
@@ -786,8 +825,81 @@ class AgentLoop:
         return True
 
 
+    def _result_chars(self) -> int:
+        """How large one tool result may be in the transcript (see limits)."""
+        return int(getattr(getattr(self.ctx, "limits", None),
+                           "result_chars", 0) or 12000)
+
+    def _write_final_report(self, system: str, transcript: list, st) -> str:
+        """Hand back something from a run that stopped short of an answer.
+
+        Four subagents once spent 36 minutes reading a design, ran out of
+        steps mid-read, and returned 1.1 KB between them: a run that ends at
+        its step limit ends on a tool result, and the last thing it SAID was
+        "let me read one more file". At the step limit the model is healthy,
+        so it is asked once more — with no tools on offer — to write up what
+        it has. For any other stop (token budget, replies cut off at the
+        output cap) asking again would fail the same way, so the notes it
+        made along the way stand in.
+        """
+        from .toolcalls import strip_tool_call_text
+        why = ("at its step limit" if st.step_limit
+               else "at the model-token budget" if st.budget_stop
+               else "without a final answer")
+        text = ""
+        if st.step_limit and self.ctx.ledger.can_spend_tokens()[0]:
+            self._nudge(transcript, "final_report",
+                        teachings.final_report(self.max_steps))
+            self.on_event("thinking_start", {"model": self.gateway.ref,
+                                             **transcript_size(transcript)})
+            resp = None
+            # No tools first: a model that still has them tends to reach for
+            # one more. Some APIs refuse a conversation that contains tool
+            # calls unless tools are declared, so a refusal is retried with
+            # the catalog in place — the instruction then has to do the work.
+            for offered in ([], None):
+                try:
+                    resp = self._call_with_retry(system, transcript, tools=offered)
+                    break
+                except TimeoutError as e:
+                    err = e
+                    break                   # slow is slow with or without tools
+                except Exception as e:      # the report is a rescue; never raise
+                    err = e
+            if resp is None:
+                self.on_event("thinking_done", {})
+                self.on_event("error", {"message": "final report failed: "
+                                        f"{type(err).__name__}: {str(err)[:160]}"})
+            else:
+                self.on_event("thinking_done", {
+                    "input_tokens": resp.input_tokens,
+                    "output_tokens": resp.output_tokens})
+                self.ctx.ledger.record_tokens(resp.input_tokens + resp.output_tokens)
+                text = strip_tool_call_text(resp.text or "").strip()
+                thought = (getattr(resp, "reasoning", "") or "").strip()
+                if not text and thought:
+                    # the write-up exists but stayed in the reasoning channel
+                    text = ("(recovered from the model's reasoning channel — it "
+                            "never emitted a final message)\n" + thought[-6000:])
+                if text:
+                    transcript.append({"role": "assistant", "content": text,
+                                       "tool_calls": []})
+                    self._persist(transcript)
+                    self.on_event("assistant", {"text": text})
+        if text:
+            return text
+        notes = notes_from(transcript)
+        tail = (f"(no final report: stopped {why}. "
+                + ("Notes it made along the way:)\n" + notes if notes
+                   else "It left no notes.)"))
+        # at the step limit the last thing said is a stale "let me read one
+        # more file", already in the notes; any other stop left a reason
+        head = "" if st.step_limit else st.final_text.strip()
+        return f"{head}\n\n{tail}" if head else tail
+
     def _call_with_retry(self, system: str, transcript: list[dict],
-                         attempts: int = 3) -> ModelResponse:
+                         attempts: int = 3,
+                         tools: Optional[list] = None) -> ModelResponse:
         """A single bad generation must not kill a whole task. Local engines
         occasionally 500 mid-stream (grammar-constrained decoders rejecting a
         malformed sample — LM Studio's 'peg-native format' error is one
@@ -798,7 +910,7 @@ class AgentLoop:
         last: Exception | None = None
         for attempt in range(attempts):
             try:
-                resp = self._call(system, transcript)
+                resp = self._call(system, transcript, tools)
                 # The model has now seen the handoff; a retry of THIS call
                 # still carries it (cleared only on success), the next call
                 # must not — it was outliving the whole REPL session.
@@ -820,7 +932,10 @@ class AgentLoop:
                     _time.sleep(retry.backoff(e, attempt))
         raise last  # type: ignore[misc]
 
-    def _call(self, system: str, transcript: list[dict]) -> ModelResponse:
+    def _call(self, system: str, transcript: list[dict],
+              tools: Optional[list] = None) -> ModelResponse:
+        """`tools` overrides the catalog for this one call — an empty list
+        offers none, which is how a final report is forced to be prose."""
         audit = self._audit_items(transcript[-1])
         # A router handoff that fired right after tool results rides in the
         # system prompt (see _try_switch) — the conversation stays template-legal.
@@ -839,7 +954,8 @@ class AgentLoop:
                     "delta", {"channel": ch, "chunk": chunk})
         except (TypeError, ValueError):
             pass
-        return self.gateway.complete(system, transcript, self._api_tools, **kw)
+        return self.gateway.complete(
+            system, transcript, self._api_tools if tools is None else tools, **kw)
 
     def _resolve_tool_name(self, name: str) -> str:
         """Resolve a model-emitted tool name to a catalog key, leniently.
@@ -1060,6 +1176,28 @@ def transcript_size(transcript: list[dict]) -> dict:
 
 def _stringify(result) -> str:
     return stringify(result)
+
+
+def notes_from(transcript: list, keep: int = 14, clip: int = 700) -> str:
+    """What a model said between its tool calls, and which files it read — the
+    part of an unfinished run that exists nowhere else. Used when a run that
+    nobody is watching stops without an answer."""
+    said, files = [], []
+    for m in transcript:
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        text = m.get("content")
+        if isinstance(text, str) and text.strip():
+            text = " ".join(text.split())
+            said.append(text if len(text) <= clip else text[:clip] + "…")
+        for call in m.get("tool_calls") or []:
+            path = (call.get("input") or {}).get("path") if isinstance(call, dict) else None
+            if isinstance(path, str) and path and path not in files:
+                files.append(path)
+    lines = [f"- {t}" for t in said[-keep:]]
+    if files:
+        lines.append("Files it looked at: " + ", ".join(files[:40]))
+    return "\n".join(lines)
 
 
 def _sim_failure_signature(call_input, result) -> tuple[str, str]:

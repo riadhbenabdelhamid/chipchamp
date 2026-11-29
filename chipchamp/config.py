@@ -346,6 +346,7 @@ class Workspace:
             f"config.toml: section [{k}] is not a setting Chipchamp reads — ignored"
             for k in self.config if k not in KNOWN_SECTIONS]
         self.config_warnings += self._budget_warnings()
+        self.config_warnings += self._step_warnings()
         # source-of-truth map (SPEC §12.5): which files are generated, from what
         self.generated: list[dict] = self.config.get("generated", [])
         self._load_targets()
@@ -370,6 +371,71 @@ class Workspace:
             problem = parse_limit(sec[key], kind)[1]
             if problem:
                 out.append(f"config.toml: [budgets.default] {key} = {problem} "
+                           f"— ignored, so this is NOT limited")
+        return out
+
+    # ---- step limits (optional, like budgets) -------------------------------
+
+    @staticmethod
+    def _steps(value) -> tuple[Optional[int], str]:
+        """One step-limit value -> (limit, problem). None is no limit. A run
+        of zero steps does nothing at all, so 0 is refused rather than read
+        as either "none allowed" or "unlimited"."""
+        from .policy.budgets import parse_limit
+        limit, problem = parse_limit(value, int)
+        if not problem and limit == 0:
+            return None, "0 is not a usable step limit (leave it out for no limit)"
+        return limit, problem
+
+    def _subagent_steps_table(self) -> dict:
+        sec = (self.config.get("agent") or {}).get("subagent_steps")
+        return sec if isinstance(sec, dict) else {}
+
+    def agent_max_steps(self) -> Optional[int]:
+        """Steps the main agent may take on one request: ``[agent] max_steps``.
+        None — the default — is no limit."""
+        return self._steps((self.config.get("agent") or {}).get("max_steps"))[0]
+
+    def subagent_max_steps(self, role: str,
+                           fallback: Optional[int] = None) -> Optional[int]:
+        """Steps one subagent may take: ``[agent.subagent_steps] <role>``, else
+        its ``default``, else `fallback` (the role's own, which is no limit)."""
+        sec = self._subagent_steps_table()
+        for key in (role, "default"):
+            if key in sec:
+                limit, problem = self._steps(sec[key])
+                if not problem:
+                    return limit
+        return fallback
+
+    def _step_warnings(self) -> list[str]:
+        out = []
+        agent = self.config.get("agent") or {}
+        if not isinstance(agent, dict):
+            return out
+        problem = self._steps(agent.get("max_steps"))[1]
+        if problem:
+            out.append(f"config.toml: [agent] max_steps = {problem} — ignored, "
+                       f"so steps are NOT limited")
+        sec = agent.get("subagent_steps")
+        if sec is None:
+            return out
+        if not isinstance(sec, dict):
+            return out + ["config.toml: [agent.subagent_steps] is not a table — ignored"]
+        try:
+            from .agent.roles import builtin_roles
+            known = set(builtin_roles()) | {"default"}
+        except Exception:
+            known = None
+        for key in sorted(sec):
+            if known is not None and key not in known:
+                out.append(f"config.toml: [agent.subagent_steps] {key} is not a "
+                           f"subagent role — ignored (roles: "
+                           f"{', '.join(sorted(known - {'default'}))})")
+                continue
+            problem = self._steps(sec[key])[1]
+            if problem:
+                out.append(f"config.toml: [agent.subagent_steps] {key} = {problem} "
                            f"— ignored, so this is NOT limited")
         return out
 

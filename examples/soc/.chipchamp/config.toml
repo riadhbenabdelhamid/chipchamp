@@ -69,6 +69,16 @@ deny = ["pdk/**", "**/*.lic"]   # never read into model context (IP/PDK)
 # model_tokens = 5000000        # tokens spent on model calls
 # A value of "unlimited" lifts a ceiling from config.local.toml; 0 allows none.
 
+# Step limits are optional too: an agent works until it is done unless you set
+# one. A run that reaches its limit stops and says so; a subagent that reaches
+# it writes up what it found first.
+# [agent]
+# max_steps = 60                # the main agent, per request (also --max-steps)
+# [agent.subagent_steps]
+# default = 30                  # every subagent of a fan-out
+# reviewer = 12                 # or one role: triage-analyst, wave-analyst,
+#                               # lint-fixer, test-writer, reviewer, web-researcher
+
 [agent.guards]
 # Loop guards, tuned on headless campaigns. require_report_done is unset:
 # headless runs (-p, wake, subagents) must end on report.done; interactive
@@ -129,7 +139,12 @@ progress_guard_after = 2     # idle turns on a green, unchanged tree -> next ste
 #                            #  model times out cleanly instead of hanging)
 # max_tokens = 16384         # output cap per call
 # reasoning_effort = "low"   # for models that take one (see [model.effort_support])
-# context_chars = 0          # transcript budget before compaction (0 = never evict)
+# Three sizes follow the model's context window, which is read from num_ctx
+# under [model.options] or else asked of the server (llama.cpp, LM Studio);
+# `chipchamp model --showconfig` prints what was derived. Set one to override:
+# context_chars = 120000     # transcript before old results are evicted (0 = never)
+# result_chars = 24000       # one tool result
+# read_chars = 16000         # one fs.read
 # tool_disclosure = true     # progressive tool disclosure (default: on for ollama, lmstudio, llamacpp)
 # [model.routing]            # role -> provider:model (planner / subagent / summarizer / bulk)
 # subagent = "ollama:qwen3.5:9b"

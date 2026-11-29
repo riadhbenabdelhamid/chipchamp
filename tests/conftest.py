@@ -23,6 +23,7 @@ REAL_EXAMPLE = REPO / "examples" / "soc"
 # Dirs under the example that are generated, machine-written state — never
 # part of a pristine copy (mirrors .gitignore for a checkout without git).
 _SKIP_DIRS = {".chipchamp/runs", ".chipchamp/sessions", ".chipchamp/bundles",
+              ".chipchamp/subagents",
               ".chipchamp/experiments", ".chipchamp/fpga", ".chipchamp/ppa",
               ".chipchamp/sweep", ".chipchamp/riscv", ".chipchamp/lec",
               ".chipchamp/mcp-images", ".chipchamp/power", ".chipchamp/glsim",

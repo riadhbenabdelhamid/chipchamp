@@ -44,6 +44,10 @@ class ToolContext:
         self.riscv_cosim: dict | None = None
         self.riscv_compliance: dict | None = None
         self.plan: list[dict] = []  # the agent's live todo checklist (§8.2)
+        # how much one result / one read / the transcript may hold. Defaults
+        # until a session sizes them from its model's window (chipchamp.limits)
+        from ..limits import Limits
+        self.limits = Limits()
         self.declared_nfc = False
         self.declared_cdc = False
         self.declared_timing = False

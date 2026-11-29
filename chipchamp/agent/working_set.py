@@ -126,8 +126,20 @@ def _pinned(r: dict, fetched: set) -> bool:
 
 
 def compact(transcript: list[dict], *, budget_chars: int,
-            keep_recent: int = 6, pinned: set | None = None) -> tuple[list[dict], dict]:
-    """Evict old tool-result bodies until the transcript fits `budget_chars`.
+            keep_recent: int = 6, pinned: set | None = None,
+            target_chars: int | None = None) -> tuple[list[dict], dict]:
+    """Evict old tool-result bodies once the transcript outgrows `budget_chars`.
+
+    Nothing happens until the budget is exceeded. Then eviction continues down
+    to `target_chars` (default: the budget itself). A target below the budget
+    makes eviction happen in batches, and that matters more than it looks: a
+    model server keeps the prompt it has already read and only reads what is
+    new, but an eviction rewrites text near the START of the transcript, so
+    everything after it must be read again. Stopping at the budget meant the
+    very next tool result went over it again — a live session re-read 30,000
+    tokens on ten of its last nineteen steps, four to five minutes each, to
+    produce a few dozen tokens of output. Evicting further once buys many
+    steps before the next one.
 
     Oldest-first, because the recent window is what the model is reasoning
     about. Returns the new transcript and a report of what moved. Never touches
@@ -142,6 +154,7 @@ def compact(transcript: list[dict], *, budget_chars: int,
     if before <= budget_chars:
         return transcript, {"compacted": False, "before": before, "after": before}
 
+    goal = budget_chars if target_chars is None else max(0, min(target_chars, budget_chars))
     out = [dict(m) for m in transcript]
     evicted = 0
     horizon = max(0, len(out) - keep_recent)
@@ -172,7 +185,7 @@ def compact(transcript: list[dict], *, budget_chars: int,
                     evicted += 1
                 results.append({**r, "output": text})
             out[i] = {**msg, "content": results}
-            if transcript_size(out)["chars"] <= budget_chars:
+            if transcript_size(out)["chars"] <= goal:
                 return True
         return False
 
@@ -192,27 +205,13 @@ def compact(transcript: list[dict], *, budget_chars: int,
 def budget_for(gateway, config: Optional[dict] = None) -> int:
     """Characters of transcript to allow before compacting.
 
-    Prefers an explicit ``[model] context_chars``. Otherwise it derives from the
-    model's own declared window (``num_ctx`` for the local servers) at ~3.6
-    chars/token, spending 55% of it on the transcript — the rest is the system
-    prompt, the tool schemas and room for the answer. With no signal at all it
-    falls back to a value comfortable for a 32k model, since guessing large on
-    a small local model is the failure this whole module exists to prevent."""
-    cfg = (config or {}).get("model", {}) if config else {}
-    explicit = cfg.get("context_chars")
-    if explicit is not None:
-        try:
-            # 0 is a real answer, not a missing one: it means "never evict —
-            # I would rather hit a hard wall than lose a body"
-            return 0 if int(explicit) == 0 else max(8000, int(explicit))
-        except (TypeError, ValueError):
-            pass
-    num_ctx = 0
-    for src in (getattr(gateway, "options", None) or {}, cfg.get("options", {})):
-        try:
-            num_ctx = max(num_ctx, int(src.get("num_ctx") or 0))
-        except (TypeError, ValueError, AttributeError):
-            continue
-    if num_ctx:
-        return max(8000, int(num_ctx * 3.6 * 0.55))
-    return 60_000
+    An explicit ``[model] context_chars`` wins. Otherwise it follows the
+    model's window — the one the config declares (``num_ctx``), or else the
+    one the server reports — at ~3.6 chars/token, spending 55% of it on the
+    transcript: the rest is the system prompt, the tool schemas and room for
+    the answer. With no signal at all it falls back to a value comfortable
+    for a 32k model, since guessing large on a small local model is the
+    failure this whole module exists to prevent. See :mod:`chipchamp.limits`,
+    which sizes tool results and file reads from the same window."""
+    from ..limits import limits_for
+    return limits_for(gateway, config).transcript_chars

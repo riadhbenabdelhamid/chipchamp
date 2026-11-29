@@ -52,6 +52,15 @@ def empty_turn() -> str:
             "internal deliberation. /no_think")
 
 
+def final_report(steps) -> str:
+    return (f"You have used all {steps} of your steps and cannot call any more "
+            f"tools. Write your final report NOW, as plain message text, from "
+            f"what you have already read: every concrete finding with its "
+            f"file:line evidence, then a short list of what you did not get "
+            f"to. Do not ask for more steps and do not describe what you "
+            f"would do next. /no_think")
+
+
 def libdir(path: str) -> str:
     return (f"You wrote {path} into a fetched-library directory. That "
             f"directory holds components copied by lib.fetch — files you "

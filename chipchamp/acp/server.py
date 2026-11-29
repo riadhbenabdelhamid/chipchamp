@@ -98,7 +98,7 @@ class _Turn:
 class AcpServer:
     def __init__(self, root: Optional[str] = None, target: Optional[str] = None, *,
                  model: Optional[str] = None, provider: Optional[str] = None,
-                 max_steps: int = 40,
+                 max_steps: Optional[int] = None,
                  gateway_factory: Optional[Callable] = None,
                  log: Optional[Callable[[str], None]] = None):
         """`root` pins the working repo for every session; left None, each
@@ -311,7 +311,8 @@ class AcpServer:
         holder: list[_Sess] = []
         loop = AgentLoop(
             c, gw if has_model else NullGateway(), session=session,
-            max_steps=self.max_steps,
+            max_steps=(self.max_steps if self.max_steps is not None
+                       else c.ws.agent_max_steps()),
             on_event=lambda kind, data: self._on_event(holder[0], kind, data),
             tools={**all_tools(), **mcp_tools} if mcp_tools else None,
             approver=lambda name, args, perm: self._approve(holder[0], name, args, perm),
@@ -612,9 +613,7 @@ class AcpServer:
             s.staged.clear()
         s.task_text, s.inputs_before = text, _input_count(s.session.messages)
         out = s.loop.run(text)
-        msgs = s.session.messages
-        last = msgs[-1] if msgs and isinstance(msgs[-1], dict) else {}
-        if out.get("steps", 0) >= s.loop.max_steps and last.get("role") != "assistant":
+        if out.get("step_limit"):
             return "max_turn_requests"
         if out.get("empty_turns", 0) > 2 and out.get("length_stops"):
             return "max_tokens"
@@ -901,7 +900,7 @@ def main(argv=None) -> int:
     ap.add_argument("--target", default=None)
     ap.add_argument("--model", default=None)
     ap.add_argument("--provider", default=None)
-    ap.add_argument("--max-steps", type=int, default=40)
+    ap.add_argument("--max-steps", type=int, default=None)
     a = ap.parse_args(argv)
     AcpServer(a.root, a.target, model=a.model, provider=a.provider,
               max_steps=a.max_steps).serve()

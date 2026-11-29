@@ -76,7 +76,7 @@ def fs_read(ctx: ToolContext, path: str, start: int = 1, end: int = 0) -> dict:
     chunk = lines[max(0, start - 1):end]
     numbered = "\n".join(f"{i+start:5d}  {ln}" for i, ln in enumerate(chunk))
     return truncate({"path": path, "lines": f"{start}-{start+len(chunk)-1}",
-                     "content": numbered}, max_str=8000)
+                     "content": numbered}, max_str=ctx.limits.read_chars)
 
 
 @tool("fs.list", "List source files under a directory (ACL-filtered).",

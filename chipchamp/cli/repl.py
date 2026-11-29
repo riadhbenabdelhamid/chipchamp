@@ -21,7 +21,8 @@ from .model import _build_gateway, _build_router, _effort_cmd, _model_tune_cmd, 
 @click.option("-p", "--prompt", default=None, help="headless one-shot prompt")
 @click.option("--model", default=None, help="override model id")
 @click.option("--provider", default=None, help="override provider (anthropic/openai/ollama/lmstudio/…)")
-@click.option("--max-steps", default=40)
+@click.option("--max-steps", default=None, type=int,
+              help="max agent steps per task (default: [agent] max_steps, else no limit)")
 @click.option("--plan", "plan_mode", is_flag=True, default=None,
               help="plan mode: approve each edit/job before it runs")
 @click.pass_context
@@ -550,8 +551,11 @@ def _context_budget(c, gw) -> int:
     than have a tool result evicted behind their back."""
     if gw is None:
         return 0
-    from ..agent.working_set import budget_for
-    return budget_for(gw, c.ws.config)
+    # The same window sizes three things: the transcript, one tool result and
+    # one file read. The context carries the other two to the tools.
+    from ..limits import limits_for
+    c.limits = limits_for(gw, c.ws.config)
+    return c.limits.transcript_chars
 
 
 def _raise_budget_once(c, kind: str) -> None:
@@ -647,7 +651,7 @@ def _replay_session(sess, max_turns: int = 40) -> None:
     echo("[dim]───────────────────────────────────────[/]")
 
 
-def _interactive(ctx_obj, prompt=None, model=None, provider=None, max_steps=40,
+def _interactive(ctx_obj, prompt=None, model=None, provider=None, max_steps=None,
                  plan_mode=None, resume=None, experiment=None):
     from .. import ui
     from ..agent import AgentLoop, NullGateway, Session
@@ -693,6 +697,8 @@ def _interactive(ctx_obj, prompt=None, model=None, provider=None, max_steps=40,
     from ..agent import disclosure
     disclose = disclosure.enabled(c.ws.config, getattr(gw, "ref", ""))
     c.budget_approver = _make_budget_approver(c)
+    if max_steps is None:           # no --max-steps: the config's, else no limit
+        max_steps = c.ws.agent_max_steps()
     loop = AgentLoop(c, gw, session=sess, max_steps=max_steps,
                      on_event=events, tools=tool_set,
                      approver=_make_approver(), router=_build_router(c),
@@ -1093,6 +1099,8 @@ def _dispatch_slash(ctx_obj, c, loop, line, pending=None, mode=None,
         gw2, _, _ = _build_gateway(c)
         if gw2:
             loop.gateway = gw2
+            # a different model is a different window: resize what follows it
+            loop.context_budget = _context_budget(c, gw2)
             echo(f"[green]switched to {gw2.ref}[/]")
         return None
     if name == "router":

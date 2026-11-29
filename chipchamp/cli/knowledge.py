@@ -598,7 +598,8 @@ def mcp_serve(ctx):
 @click.option("--model", default=None, help="override model id for these sessions")
 @click.option("--provider", default=None,
               help="override provider (anthropic/openai/ollama/lmstudio/…)")
-@click.option("--max-steps", default=40, help="max agent steps per task")
+@click.option("--max-steps", default=None, type=int,
+              help="max agent steps per task (default: [agent] max_steps, else no limit)")
 @click.pass_context
 def acp_serve(ctx, model, provider, max_steps):
     """Serve the agent to an editor over the Agent Client Protocol (stdio).

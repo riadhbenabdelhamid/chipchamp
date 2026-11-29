@@ -5,6 +5,7 @@ __pycache__/
 .chipchamp/runs/
 .chipchamp/db-*.json
 .chipchamp/sessions/
+.chipchamp/subagents/
 .chipchamp/bundles/
 .chipchamp/audit.jsonl
 .chipchamp/formal/
@@ -21,6 +22,7 @@ examples/**/coverage*.dat
 **/.chipchamp/mutations/
 **/.chipchamp/db-*.json
 **/.chipchamp/sessions/
+**/.chipchamp/subagents/
 **/.chipchamp/bundles/
 **/.chipchamp/audit.jsonl
 **/.chipchamp/golden.vcd

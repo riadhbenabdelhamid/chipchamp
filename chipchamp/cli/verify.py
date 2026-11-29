@@ -677,7 +677,8 @@ def _nightly_triage(c, gw, res) -> None:
 @click.option("--timeout", default=3600.0, help="seconds to wait per job")
 @click.option("--model", default=None)
 @click.option("--provider", default=None)
-@click.option("--max-steps", default=20)
+@click.option("--max-steps", default=None, type=int,
+              help="max agent steps after waking (default: [agent] max_steps, else no limit)")
 @click.pass_context
 def wake(ctx, session_id, timeout, model, provider, max_steps):
     """Collect a parked session's detached jobs and continue the task.
@@ -723,6 +724,8 @@ def wake(ctx, session_id, timeout, model, provider, max_steps):
         return
     task = sess.task_frame.get("parked_task", "")
     events = _agent_events(c)
+    if max_steps is None:
+        max_steps = c.ws.agent_max_steps()
     loop = AgentLoop(c, gw or NullGateway(), session=sess, max_steps=max_steps,
                      on_event=events, router=_build_router(c),
                      context_budget=_context_budget(c, gw),

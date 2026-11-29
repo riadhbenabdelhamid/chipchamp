@@ -7,6 +7,7 @@ subagent literally does not have the tool.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
 
 from ..brand import marker
 from ..tools import all_tools
@@ -28,7 +29,10 @@ class Role:
     name: str
     description: str
     tool_names: set[str]
-    max_steps: int = 15
+    # None: no limit. Roles used to carry one each (a reviewer got 12) with no
+    # way to change it, and a careful model spent all of them reading. Set a
+    # limit in config instead: [agent.subagent_steps].
+    max_steps: Optional[int] = None
     system_suffix: str = ""
 
     def tools(self) -> dict:
@@ -57,7 +61,6 @@ def builtin_roles() -> dict[str, Role]:
             name="triage-analyst",
             description="Root-causes one failure cluster; read-only + rerun-with-waves.",
             tool_names=ro | _REPRO_NAMES,
-            max_steps=15,
             system_suffix=(
                 "You are a triage analyst assigned ONE failure cluster. Localize the "
                 "root cause: rerun the representative with waves if needed, use "
@@ -68,14 +71,12 @@ def builtin_roles() -> dict[str, Role]:
             name="wave-analyst",
             description="Answers waveform questions on an existing run; strictly read-only.",
             tool_names=ro,
-            max_steps=10,
             system_suffix="Answer using wave.* queries on the given run. Read-only."),
         "lint-fixer": Role(
             name="lint-fixer",
             description="Fixes lint violations in an assigned file set; edit + lint + smoke.",
             tool_names=ro | _named("fs.edit", "fs.write", "lint.run", "sim.run",
                                    "style.format"),
-            max_steps=20,
             system_suffix=(
                 "Fix the assigned lint violations mechanically and safely. Never fix a "
                 "violation by deleting functionality. After edits run lint.run and a "
@@ -84,7 +85,6 @@ def builtin_roles() -> dict[str, Role]:
             name="test-writer",
             description="Writes/extends testbenches for an assigned module or hole.",
             tool_names=ro | _named("fs.edit", "fs.write", "sim.run", "cov.run"),
-            max_steps=20,
             system_suffix=(
                 "Write or extend a self-checking testbench for the assigned target. "
                 f"Use {marker('PASS')}/{marker('FAIL')} markers, run it, iterate until it "
@@ -93,7 +93,6 @@ def builtin_roles() -> dict[str, Role]:
             name="reviewer",
             description="Reviews a change set through one lens (design or verification); read-only.",
             tool_names=ro,
-            max_steps=12,
             system_suffix=(
                 "Review the described change through your assigned lens. Cite concrete "
                 "risks with file:line from design.* queries. You cannot edit anything.")),
@@ -101,6 +100,5 @@ def builtin_roles() -> dict[str, Role]:
             name="web-researcher",
             description="Researches an open question on the internet; search + fetch, read-only.",
             tool_names=ro | _named("web.search", "web.fetch"),
-            max_steps=10,
             system_suffix=RESEARCHER_SUFFIX),
     }
